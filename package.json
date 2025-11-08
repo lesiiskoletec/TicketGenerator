@@ -1,0 +1,12 @@
+{
+  "name": "lesi-iskole-ticket-system",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "rimraf dist && mkdir dist && copyfiles -u 0 index.html names.html ticket.html ticket-template.png dist"
+  },
+  "devDependencies": {
+    "copyfiles": "^2.4.1",
+    "rimraf": "^5.0.10"
+  }
+}

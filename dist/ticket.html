@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Lesi Iskole Ticket Generating System</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f3f3f3;
+      padding: 20px;
+    }
+
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 15px;
+    }
+
+    .top-bar a {
+      text-decoration: none;
+      color: #007bff;
+      font-weight: bold;
+      font-size: 14px;
+    }
+
+    h1 {
+      margin-bottom: 20px;
+      color: #222;
+      text-align: center;
+    }
+
+    .form-row {
+      margin-bottom: 8px;
+    }
+
+    label {
+      display: inline-block;
+      width: 160px;
+      font-weight: bold;
+    }
+
+    input, select {
+      padding: 4px 8px;
+      min-width: 180px;
+      font-size: 14px;
+    }
+
+    button {
+      margin-top: 10px;
+      padding: 8px 16px;
+      font-weight: bold;
+      cursor: pointer;
+      border: none;
+      background: #007bff;
+      color: white;
+      border-radius: 5px;
+      transition: 0.3s;
+    }
+
+    button:hover {
+      background: #0056b3;
+    }
+
+    #previewArea {
+      margin-top: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    #previewArea canvas {
+      border: 1px solid #ccc;
+      width: 260px;
+      height: auto;
+      background: #fff;
+    }
+
+    #summaryWrapper {
+      margin-top: 15px;
+    }
+
+    #summaryWrapper table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      background: #fff;
+    }
+
+    #summaryWrapper th,
+    #summaryWrapper td {
+      border: 1px solid #ddd;
+      padding: 6px 8px;
+      text-align: left;
+    }
+
+    #summaryWrapper th {
+      background: #f8f8f8;
+    }
+
+    #summaryWrapper .actions button {
+      padding: 4px 8px;
+      font-size: 12px;
+      margin-right: 4px;
+    }
+
+    /* PRINT LAYOUT */
+    #printArea { display: none; }
+
+    @page {
+      size: A4 landscape;
+      margin: 0;
+    }
+
+    .print-page {
+      width: 297mm;
+      height: 210mm;             /* exact A4 landscape height */
+      box-sizing: border-box;
+      padding: 1mm 3mm 1mm 3mm;  /* reduced top & bottom margin */
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      align-content: flex-start;
+      background: #fff;
+      overflow: hidden;          /* avoid overflow causing extra blank pages */
+      page-break-after: always;
+    }
+
+    .print-page:last-child {
+      page-break-after: auto;
+    }
+
+    .ticket-box {
+      box-sizing: border-box;
+      width: calc(100% / 6);
+      padding: 0.5mm;
+      margin-bottom: 1mm;       /* smaller vertical gap → tickets appear “less tall” */
+      background: #fff;
+      border-radius: 2mm;
+    }
+
+    .ticket-box canvas {
+      width: 100%;
+      display: block;
+      border: none;
+    }
+
+    @media print {
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #fff;
+      }
+
+      /* Hide everything except the print area to avoid blank pages */
+      body > *:not(#printArea) {
+        display: none !important;
+      }
+
+      #printArea {
+        display: block !important;
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <a href="names.html">← Back to name selection</a>
+    <span></span>
+  </div>
+
+  <h1>Lesi Iskole Ticket Generating System</h1>
+
+  <div id="controls">
+    <div class="form-row">
+      <label for="fromDateInput">From date</label>
+      <input id="fromDateInput" type="date" />
+    </div>
+
+    <div class="form-row">
+      <label for="toDateInput">To date</label>
+      <input id="toDateInput" type="date" />
+    </div>
+
+    <div class="form-row">
+      <label for="nameSelect">Name (from list)</label>
+      <select id="nameSelect">
+        <option value="">-- Select name --</option>
+      </select>
+    </div>
+
+    <div class="form-row">
+      <label for="confirmCountInput">Confirm tickets count</label>
+      <input id="confirmCountInput" type="number" min="0" placeholder="Eg: 3" />
+    </div>
+
+    <div class="form-row">
+      <label for="deliveredCountInput">Delivered tickets count</label>
+      <input id="deliveredCountInput" type="number" min="0" placeholder="Eg: 2" />
+    </div>
+
+    <div class="form-row">
+      <label></label>
+      <button id="addToListBtn" type="button">Add / Update Name in List</button>
+      <button id="clearListBtn" type="button" style="margin-left:8px;">Clear List</button>
+    </div>
+
+    <div class="form-row">
+      <label></label>
+      <button id="generateBtn" type="button">Generate Tickets</button>
+      <button id="printBtn" type="button" style="margin-left:8px;">Print</button>
+    </div>
+  </div>
+
+  <h3 style="margin-top:25px;">Names & Ticket Counts</h3>
+  <div id="summaryWrapper" style="display:none;">
+    <table id="summaryTable">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Confirm tickets</th>
+          <th>Delivered tickets</th>
+          <th style="width:120px;">Actions</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <h3 style="margin-top:25px;">Preview</h3>
+  <div id="previewArea"></div>
+  <div id="printArea"></div>
+
+  <script>
+    const NAMES_KEY = 'lesiTicketNames';
+    const CURRENT_NAME_KEY = 'lesiTicketCurrentName';
+    let studentEntries = [];
+
+    function loadNames() {
+      try {
+        const data = localStorage.getItem(NAMES_KEY);
+        return data ? JSON.parse(data) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function populateNameSelect() {
+      const select = document.getElementById('nameSelect');
+      select.innerHTML = '<option value="">-- Select name --</option>';
+      const names = loadNames();
+      names.forEach(name => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        select.appendChild(opt);
+      });
+      const saved = localStorage.getItem(CURRENT_NAME_KEY);
+      if (saved && names.includes(saved)) select.value = saved;
+    }
+
+    function renderSummary() {
+      const wrap = document.getElementById('summaryWrapper');
+      const body = document.querySelector('#summaryTable tbody');
+      body.innerHTML = '';
+      if (!studentEntries.length) {
+        wrap.style.display = 'none';
+        return;
+      }
+      wrap.style.display = 'block';
+      studentEntries.forEach(e => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${e.name}</td>
+          <td>${e.confirmCount}</td>
+          <td>${e.deliveredCount}</td>
+          <td class="actions">
+            <button onclick="editEntry('${e.name}')">Edit</button>
+            <button onclick="deleteEntry('${e.name}')">Delete</button>
+          </td>`;
+        body.appendChild(tr);
+      });
+    }
+
+    function editEntry(name) {
+      const e = studentEntries.find(x => x.name === name);
+      if (!e) return;
+      document.getElementById('nameSelect').value = e.name;
+      document.getElementById('confirmCountInput').value = e.confirmCount;
+      document.getElementById('deliveredCountInput').value = e.deliveredCount;
+    }
+
+    function deleteEntry(name) {
+      studentEntries = studentEntries.filter(x => x.name !== name);
+      renderSummary();
+    }
+
+    function formatDateDisplay(iso) {
+      if (!iso) return '';
+      const [y, m, d] = iso.split('-');
+      return `${m}/${d}/${y}`;
+    }
+
+    function buildTickets(entries, typeKey) {
+      const list = [];
+      entries.forEach(e => {
+        const count = +e[typeKey] || 0;
+        for (let i = 0; i < count; i++) list.push({ name: e.name });
+      });
+      return list;
+    }
+
+    const templateImg = new Image();
+    templateImg.src = 'ticket-template.png';
+    let templateLoaded = false;
+    templateImg.onload = () => (templateLoaded = true);
+
+    document.addEventListener('DOMContentLoaded', populateNameSelect);
+
+    document.getElementById('addToListBtn').addEventListener('click', () => {
+      const name = document.getElementById('nameSelect').value.trim();
+      const c = +document.getElementById('confirmCountInput').value || 0;
+      const d = +document.getElementById('deliveredCountInput').value || 0;
+      if (!name) return alert('Select a name.');
+      if (c < 0 || d < 0) return alert('Counts cannot be negative.');
+      if (c === 0 && d === 0) return alert('Enter at least one ticket.');
+
+      const idx = studentEntries.findIndex(x => x.name === name);
+      if (idx >= 0) {
+        studentEntries[idx].confirmCount = c;
+        studentEntries[idx].deliveredCount = d;
+      } else {
+        studentEntries.push({ name, confirmCount: c, deliveredCount: d });
+      }
+      renderSummary();
+      document.getElementById('confirmCountInput').value = '';
+      document.getElementById('deliveredCountInput').value = '';
+    });
+
+    document.getElementById('clearListBtn').addEventListener('click', () => {
+      if (confirm('Clear all?')) {
+        studentEntries = [];
+        renderSummary();
+      }
+    });
+
+    // (second definitions kept as in your original code)
+    function editEntry(name) {
+      const e = studentEntries.find(x => x.name === name);
+      if (!e) return;
+      document.getElementById('nameSelect').value = e.name;
+      document.getElementById('confirmCountInput').value = e.confirmCount;
+      document.getElementById('deliveredCountInput').value = e.deliveredCount;
+    }
+
+    function deleteEntry(name) {
+      studentEntries = studentEntries.filter(x => x.name !== name);
+      renderSummary();
+    }
+
+    document.getElementById('generateBtn').addEventListener('click', () => {
+      // 🔴 NEW: require both dates
+      const fromRaw = document.getElementById('fromDateInput').value;
+      const toRaw = document.getElementById('toDateInput').value;
+      if (!fromRaw || !toRaw) {
+        alert('Please select both From date and To date before generating tickets.');
+        return;
+      }
+
+      if (!templateLoaded) return alert('Template still loading.');
+      if (!studentEntries.length) return alert('Add at least one name.');
+
+      const from = formatDateDisplay(fromRaw);
+      const to = formatDateDisplay(toRaw);
+      const dateText = (from && to)
+        ? `${from}     ${to}`
+        : (from || to || '');
+
+      const preview = document.getElementById('previewArea');
+      const printArea = document.getElementById('printArea');
+      preview.innerHTML = '';
+      printArea.innerHTML = '';
+
+      const confirmT = buildTickets(studentEntries, 'confirmCount');
+      const deliverT = buildTickets(studentEntries, 'deliveredCount');
+      const canvases = [];
+
+      confirmT.forEach((t, i) =>
+        canvases.push({ name: t.name, code: 'C' + String(i + 1).padStart(3, '0') })
+      );
+      deliverT.forEach((t, i) =>
+        canvases.push({ name: t.name, code: 'D' + String(i + 1).padStart(3, '0') })
+      );
+
+      canvases.forEach(t => {
+        const c = document.createElement('canvas');
+        const ctx = c.getContext('2d');
+        c.width = templateImg.width;
+        c.height = templateImg.height;
+        ctx.drawImage(templateImg, 0, 0, c.width, c.height);
+        ctx.fillStyle = '#000';
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        ctx.font = 'bold 38px Arial';
+        ctx.fillText(t.name.toUpperCase(), 170, 450);
+        ctx.font = 'bold 36px Arial';
+        ctx.fillText(t.code.toUpperCase(), 170, 510);
+
+        /* From date fixed at x=100, To date a bit more right at x=320 */
+        ctx.font = 'bold 30px Arial';
+        if (from) ctx.fillText(from, 100, 600);
+        if (to)   ctx.fillText(to,   320, 600);
+
+        preview.appendChild(c);
+      });
+
+      const perPage = 12;
+      const totalPages = Math.ceil(canvases.length / perPage);
+      for (let i = 0; i < totalPages; i++) {
+        const page = document.createElement('div');
+        page.className = 'print-page';
+        const start = i * perPage;
+        const end = Math.min(start + perPage, canvases.length);
+        for (let j = start; j < end; j++) {
+          const src = preview.children[j];
+          const clone = document.createElement('canvas');
+          clone.width = src.width;
+          clone.height = src.height;
+          clone.getContext('2d').drawImage(src, 0, 0);
+          const box = document.createElement('div');
+          box.className = 'ticket-box';
+          box.appendChild(clone);
+          page.appendChild(box);
+        }
+        printArea.appendChild(page);
+      }
+    });
+
+    document.getElementById('printBtn').addEventListener('click', () => {
+      if (!document.getElementById('printArea').children.length)
+        return alert('Generate tickets first.');
+      window.print();
+    });
+  </script>
+</body>
+</html>

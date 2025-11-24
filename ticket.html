@@ -62,18 +62,9 @@
       background: #0056b3;
     }
 
+    /* preview completely hidden – we don't show preview */
     #previewArea {
-      margin-top: 20px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 16px;
-    }
-
-    #previewArea canvas {
-      border: 1px solid #ccc;
-      width: 260px;
-      height: auto;
-      background: #fff;
+      display: none;
     }
 
     #summaryWrapper {
@@ -105,7 +96,7 @@
     }
 
     /* PRINT LAYOUT */
-    #printArea { display: none; }
+    #printArea { }
 
     @page {
       size: A4 landscape;
@@ -134,7 +125,7 @@
       box-sizing: border-box;
       width: calc(100% / 6);
       padding: 0.5mm;
-      margin-bottom: 1mm;       /* smaller vertical gap → tickets appear “less tall” */
+      margin-bottom: 1mm;
       background: #fff;
       border-radius: 2mm;
     }
@@ -145,6 +136,13 @@
       border: none;
     }
 
+    /* Each batch of pages (section) */
+    .print-section {
+      margin-bottom: 8px;
+      border-bottom: 1px dashed #ccc;
+      padding-bottom: 4px;
+    }
+
     @media print {
       html, body {
         margin: 0;
@@ -152,7 +150,6 @@
         background: #fff;
       }
 
-      /* Hide everything except the print area to avoid blank pages */
       body > *:not(#printArea) {
         display: none !important;
       }
@@ -160,6 +157,14 @@
       #printArea {
         display: block !important;
         width: 100%;
+      }
+
+      /* Only print the active section */
+      .print-section {
+        display: none !important;
+      }
+      .print-section.active-print {
+        display: block !important;
       }
     }
   </style>
@@ -181,6 +186,36 @@
     <div class="form-row">
       <label for="toDateInput">To date</label>
       <input id="toDateInput" type="date" />
+    </div>
+
+    <!-- 🔹 Custom ticket range toggle (radio + text very tight horizontally) -->
+    <div class="form-row">
+      <label>Custom ticket range?</label>
+      <div style="display:inline-flex; align-items:center; gap:4px; font-weight:normal; font-size:13px;">
+        <label style="display:inline-flex; align-items:center; gap:2px; font-weight:normal; margin:0;">
+          <input type="radio" name="useCustomRange" value="no" checked>
+          <span>No</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:2px; font-weight:normal; margin:0;">
+          <input type="radio" name="useCustomRange" value="yes">
+          <span>Yes</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- 🔹 Custom start fields (hidden until Yes) -->
+    <div id="customRangeFields" class="form-row" style="display:none;">
+      <label style="vertical-align:top;">Custom start</label>
+      <div style="display:inline-block;">
+        <div style="margin-bottom:4px;">
+          Confirm start:
+          <input type="number" id="confirmStartInput" min="1" style="width:80px;">
+          &nbsp;&nbsp;
+          Delivered start:
+          <input type="number" id="deliverStartInput" min="1" style="width:80px;">
+        </div>
+        <div id="lastCustomInfo" style="font-size:12px;color:#666;margin-top:2px;"></div>
+      </div>
     </div>
 
     <div class="form-row">
@@ -209,7 +244,8 @@
     <div class="form-row">
       <label></label>
       <button id="generateBtn" type="button">Generate Tickets</button>
-      <button id="printBtn" type="button" style="margin-left:8px;">Print</button>
+      <!-- Print Current Section button removed -->
+      <span id="statusText" style="margin-left:10px;font-size:13px;color:#444;"></span>
     </div>
   </div>
 
@@ -228,14 +264,33 @@
     </table>
   </div>
 
-  <h3 style="margin-top:25px;">Preview</h3>
+  <!-- preview div hidden, no preview shown -->
   <div id="previewArea"></div>
+
+  <h3 style="margin-top:25px;">Print Sections</h3>
+  <!-- vertical buttons -->
+  <div id="sectionsArea"
+       style="margin-bottom:10px; display:flex; flex-direction:column; align-items:flex-start; gap:6px;"></div>
+
+  <h3 style="margin-top:15px;">Full Print Layout (all tickets)</h3>
   <div id="printArea"></div>
 
   <script>
     const NAMES_KEY = 'lesiTicketNames';
     const CURRENT_NAME_KEY = 'lesiTicketCurrentName';
+    const CUSTOM_CONFIRM_START_KEY = 'lesiCustomConfirmStart';
+    const CUSTOM_DELIVER_START_KEY = 'lesiCustomDeliverStart';
+
     let studentEntries = [];
+
+    const PER_PAGE = 12;               // tickets per A4 page
+    const SECTION_PAGES = 10;          // pages per section
+    const TICKETS_PER_SECTION = PER_PAGE * SECTION_PAGES; // 120 tickets per section
+
+    let allTickets = [];               // all tickets for this run
+    let currentFromText = '';
+    let currentToText = '';
+    let printedSections = new Set();   // track which sections printed
 
     function loadNames() {
       try {
@@ -258,6 +313,20 @@
       });
       const saved = localStorage.getItem(CURRENT_NAME_KEY);
       if (saved && names.includes(saved)) select.value = saved;
+    }
+
+    function showLastCustomInfo() {
+      const lastConfirm = localStorage.getItem(CUSTOM_CONFIRM_START_KEY);
+      const lastDeliver = localStorage.getItem(CUSTOM_DELIVER_START_KEY);
+      const infoEl = document.getElementById('lastCustomInfo');
+
+      if (lastConfirm || lastDeliver) {
+        const cText = lastConfirm ? `C${String(lastConfirm).padStart(3, '0')}` : '-';
+        const dText = lastDeliver ? `D${String(lastDeliver).padStart(3, '0')}` : '-';
+        infoEl.textContent = `Last custom start → Confirm: ${cText}, Delivered: ${dText}`;
+      } else {
+        infoEl.textContent = 'No previous custom range saved.';
+      }
     }
 
     function renderSummary() {
@@ -316,9 +385,34 @@
     let templateLoaded = false;
     templateImg.onload = () => (templateLoaded = true);
 
-    document.addEventListener('DOMContentLoaded', populateNameSelect);
+    document.addEventListener('DOMContentLoaded', () => {
+      populateNameSelect();
+
+      // handle custom range toggle
+      const radios = document.querySelectorAll('input[name="useCustomRange"]');
+      const customFields = document.getElementById('customRangeFields');
+
+      radios.forEach(r => {
+        r.addEventListener('change', () => {
+          if (r.value === 'yes' && r.checked) {
+            customFields.style.display = 'flex';
+            showLastCustomInfo();
+          }
+          if (r.value === 'no' && r.checked) {
+            customFields.style.display = 'none';
+          }
+        });
+      });
+    });
 
     document.getElementById('addToListBtn').addEventListener('click', () => {
+      const fromRaw = document.getElementById('fromDateInput').value;
+      const toRaw   = document.getElementById('toDateInput').value;
+      if (!fromRaw || !toRaw) {
+        alert('Please select both "From date" and "To date" before adding to the list.');
+        return;
+      }
+
       const name = document.getElementById('nameSelect').value.trim();
       const c = +document.getElementById('confirmCountInput').value || 0;
       const d = +document.getElementById('deliveredCountInput').value || 0;
@@ -342,27 +436,24 @@
       if (confirm('Clear all?')) {
         studentEntries = [];
         renderSummary();
+        document.getElementById('previewArea').innerHTML = '';
+        document.getElementById('printArea').innerHTML = '';
+        document.getElementById('sectionsArea').innerHTML = '';
+        document.getElementById('statusText').textContent = '';
+        allTickets = [];
+        currentFromText = '';
+        currentToText = '';
+        printedSections = new Set();
       }
     });
 
-    // (second definitions kept as in your original code)
-    function editEntry(name) {
-      const e = studentEntries.find(x => x.name === name);
-      if (!e) return;
-      document.getElementById('nameSelect').value = e.name;
-      document.getElementById('confirmCountInput').value = e.confirmCount;
-      document.getElementById('deliveredCountInput').value = e.deliveredCount;
-    }
-
-    function deleteEntry(name) {
-      studentEntries = studentEntries.filter(x => x.name !== name);
-      renderSummary();
-    }
+    // expose for inline buttons in table
+    window.editEntry = editEntry;
+    window.deleteEntry = deleteEntry;
 
     document.getElementById('generateBtn').addEventListener('click', () => {
-      // 🔴 NEW: require both dates
       const fromRaw = document.getElementById('fromDateInput').value;
-      const toRaw = document.getElementById('toDateInput').value;
+      const toRaw   = document.getElementById('toDateInput').value;
       if (!fromRaw || !toRaw) {
         alert('Please select both From date and To date before generating tickets.');
         return;
@@ -371,77 +462,203 @@
       if (!templateLoaded) return alert('Template still loading.');
       if (!studentEntries.length) return alert('Add at least one name.');
 
-      const from = formatDateDisplay(fromRaw);
-      const to = formatDateDisplay(toRaw);
-      const dateText = (from && to)
-        ? `${from}     ${to}`
-        : (from || to || '');
+      currentFromText = formatDateDisplay(fromRaw);
+      currentToText   = formatDateDisplay(toRaw);
 
-      const preview = document.getElementById('previewArea');
-      const printArea = document.getElementById('printArea');
-      preview.innerHTML = '';
+      const preview     = document.getElementById('previewArea');
+      const printArea   = document.getElementById('printArea');
+      const sectionsDiv = document.getElementById('sectionsArea');
+      const statusEl    = document.getElementById('statusText');
+
+      if (preview) {
+        preview.innerHTML = '';
+        preview.style.display = 'none';
+      }
       printArea.innerHTML = '';
+      sectionsDiv.innerHTML = '';
+      statusEl.textContent = '';
+      printedSections = new Set();
 
       const confirmT = buildTickets(studentEntries, 'confirmCount');
       const deliverT = buildTickets(studentEntries, 'deliveredCount');
-      const canvases = [];
 
-      confirmT.forEach((t, i) =>
-        canvases.push({ name: t.name, code: 'C' + String(i + 1).padStart(3, '0') })
-      );
-      deliverT.forEach((t, i) =>
-        canvases.push({ name: t.name, code: 'D' + String(i + 1).padStart(3, '0') })
-      );
+      // 🔹 custom range logic
+      const useCustom = document.querySelector('input[name="useCustomRange"]:checked').value === 'yes';
+      let confirmStart = 1;
+      let deliverStart = 1;
 
-      canvases.forEach(t => {
-        const c = document.createElement('canvas');
-        const ctx = c.getContext('2d');
-        c.width = templateImg.width;
-        c.height = templateImg.height;
-        ctx.drawImage(templateImg, 0, 0, c.width, c.height);
-        ctx.fillStyle = '#000';
-        ctx.textBaseline = 'middle';
-        ctx.textAlign = 'left';
-        ctx.font = 'bold 38px Arial';
-        ctx.fillText(t.name.toUpperCase(), 170, 450);
-        ctx.font = 'bold 36px Arial';
-        ctx.fillText(t.code.toUpperCase(), 170, 510);
+      if (useCustom) {
+        const csVal = parseInt(document.getElementById('confirmStartInput').value, 10);
+        const dsVal = parseInt(document.getElementById('deliverStartInput').value, 10);
 
-        /* From date fixed at x=100, To date a bit more right at x=320 */
-        ctx.font = 'bold 30px Arial';
-        if (from) ctx.fillText(from, 100, 600);
-        if (to)   ctx.fillText(to,   320, 600);
+        if (isNaN(csVal) || csVal < 1 || isNaN(dsVal) || dsVal < 1) {
+          alert('Please enter valid custom start numbers for Confirm and Delivered tickets.');
+          return;
+        }
 
-        preview.appendChild(c);
+        confirmStart = csVal;
+        deliverStart = dsVal;
+
+        // save last used
+        localStorage.setItem(CUSTOM_CONFIRM_START_KEY, String(csVal));
+        localStorage.setItem(CUSTOM_DELIVER_START_KEY, String(dsVal));
+      }
+
+      allTickets = [];
+
+      // Confirm tickets with custom or default start
+      confirmT.forEach((t, i) => {
+        const num = confirmStart + i;
+        allTickets.push({
+          name: t.name,
+          code: 'C' + String(num).padStart(3, '0')
+        });
       });
 
-      const perPage = 12;
-      const totalPages = Math.ceil(canvases.length / perPage);
-      for (let i = 0; i < totalPages; i++) {
-        const page = document.createElement('div');
-        page.className = 'print-page';
-        const start = i * perPage;
-        const end = Math.min(start + perPage, canvases.length);
-        for (let j = start; j < end; j++) {
-          const src = preview.children[j];
-          const clone = document.createElement('canvas');
-          clone.width = src.width;
-          clone.height = src.height;
-          clone.getContext('2d').drawImage(src, 0, 0);
-          const box = document.createElement('div');
-          box.className = 'ticket-box';
-          box.appendChild(clone);
-          page.appendChild(box);
+      // Delivered tickets with custom or default start
+      deliverT.forEach((t, i) => {
+        const num = deliverStart + i;
+        allTickets.push({
+          name: t.name,
+          code: 'D' + String(num).padStart(3, '0')
+        });
+      });
+
+      const totalTickets = allTickets.length;
+      if (!totalTickets) {
+        alert('No tickets to generate.');
+        return;
+      }
+
+      const totalSections = Math.ceil(totalTickets / TICKETS_PER_SECTION);
+
+      statusEl.textContent =
+        `Total tickets: ${totalTickets}. Each section ≈ ${SECTION_PAGES} pages (${TICKETS_PER_SECTION} tickets). ` +
+        `Full layout built below. Click a Section button to print that section.`;
+
+      // 👉 Build FULL layout for all tickets, grouped by section
+      for (let s = 1; s <= totalSections; s++) {
+        const sectionDiv = document.createElement('div');
+        sectionDiv.className = 'print-section';
+        sectionDiv.dataset.section = s;
+
+        const startTicket = (s - 1) * TICKETS_PER_SECTION;
+        const endTicket   = Math.min(startTicket + TICKETS_PER_SECTION, totalTickets);
+
+        const ticketsSlice = allTickets.slice(startTicket, endTicket);
+        const totalPages = Math.ceil(ticketsSlice.length / PER_PAGE);
+
+        for (let p = 0; p < totalPages; p++) {
+          const page = document.createElement('div');
+          page.className = 'print-page';
+
+          const start = p * PER_PAGE;
+          const end   = Math.min(start + PER_PAGE, ticketsSlice.length);
+
+          for (let j = start; j < end; j++) {
+            const t = ticketsSlice[j];
+
+            const box = document.createElement('div');
+            box.className = 'ticket-box';
+
+            const c = document.createElement('canvas');
+            const ctx = c.getContext('2d');
+
+            c.width  = templateImg.width;
+            c.height = templateImg.height;
+
+            ctx.drawImage(templateImg, 0, 0, c.width, c.height);
+            ctx.fillStyle = '#000';
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'left';
+
+            ctx.font = 'bold 38px Arial';
+            ctx.fillText(t.name.toUpperCase(), 170, 450);
+
+            ctx.font = 'bold 36px Arial';
+            ctx.fillText(t.code.toUpperCase(), 170, 510);
+
+            ctx.font = 'bold 30px Arial';
+            if (currentFromText) ctx.fillText(currentFromText, 100, 600);
+            if (currentToText)   ctx.fillText(currentToText,   320, 600);
+
+            box.appendChild(c);
+            page.appendChild(box);
+          }
+
+          sectionDiv.appendChild(page);
         }
-        printArea.appendChild(page);
+
+        printArea.appendChild(sectionDiv);
+      }
+
+      // 👉 Create Section buttons (each will print a section)
+      for (let s = 1; s <= totalSections; s++) {
+        const btn = document.createElement('button');
+        btn.id = `section-btn-${s}`;
+        btn.dataset.section = s;
+        btn.textContent = `Section ${s}`;
+
+        btn.style.display = 'block';
+        btn.style.width = '150px';
+        btn.style.textAlign = 'center';
+        btn.style.marginBottom = '6px';
+
+        btn.addEventListener('click', () => {
+          handleSectionPrint(s);
+        });
+
+        sectionsDiv.appendChild(btn);
       }
     });
 
-    document.getElementById('printBtn').addEventListener('click', () => {
-      if (!document.getElementById('printArea').children.length)
-        return alert('Generate tickets first.');
+    function handleSectionPrint(sectionNumber) {
+      if (!allTickets.length) {
+        alert('Generate tickets first.');
+        return;
+      }
+
+      const printArea = document.getElementById('printArea');
+      const statusEl  = document.getElementById('statusText');
+
+      // remove active-print from all sections
+      const sections = printArea.querySelectorAll('.print-section');
+      sections.forEach(sec => sec.classList.remove('active-print'));
+
+      // add active-print to selected section
+      const target = printArea.querySelector(`.print-section[data-section="${sectionNumber}"]`);
+      if (!target) {
+        alert('Section not found. Try generating again.');
+        return;
+      }
+      target.classList.add('active-print');
+
+      // update section button styles
+      const allButtons = document.querySelectorAll('#sectionsArea button');
+      allButtons.forEach(b => {
+        b.style.background = '#007bff';
+        b.textContent = 'Section ' + b.dataset.section;
+      });
+
+      const btn = document.getElementById(`section-btn-${sectionNumber}`);
+      if (btn) {
+        btn.textContent = `✓ Section ${sectionNumber}`;
+        btn.style.background = '#28a745';
+      }
+
+      printedSections.add(sectionNumber);
+      statusEl.textContent = `Printing Section ${sectionNumber}...`;
+
       window.print();
-    });
+
+      setTimeout(() => {
+        statusEl.textContent = `Section ${sectionNumber} printed (or sent to PDF).`;
+        setTimeout(() => { statusEl.textContent = ''; }, 4000);
+      }, 300);
+    }
+
+    // just in case you need from console
+    window.handleSectionPrint = handleSectionPrint;
   </script>
 </body>
 </html>
